@@ -54,6 +54,9 @@ button{font:inherit;cursor:pointer;border:none;background:none;color:inherit}
 .seg button{padding:9px 14px;font-size:14px;border-right:1px solid var(--line)}
 .seg button:last-child{border-right:none}
 .seg button.on{background:var(--ink);color:var(--bg)}
+.subj{margin-bottom:18px;background:var(--card)}
+.subj button{font-weight:600;padding:11px 18px}
+.subj button.on{background:var(--accent);color:var(--bg)}
 .linkbtn{font-size:13px;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 /* game */
 .hud{display:flex;gap:14px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
@@ -167,9 +170,12 @@ button{font:inherit;cursor:pointer;border:none;background:none;color:inherit}
 
 <!-- START -->
 <section id="start">
-  <div class="kicker">Operating Systems & Distributed Systems · V 2.0</div>
-  <h1 style="margin:6px 0 10px">Semester 3 Quiz</h1>
-  <p class="muted" style="margin:0 0 18px">Fragen zu allen Kapiteln der Vorlesung – von Prozessen bis HTTP/3. Punkte sammeln, Serien aufbauen und Schwachstellen gezielt wiederholen.</p>
+  <div class="seg subj" id="subjSeg" role="group" aria-label="Fach wählen">
+    <button data-v="os">Betriebssysteme</button><button data-v="npm">New Public Management</button>
+  </div>
+  <div class="kicker" id="subjKicker"></div>
+  <h1 style="margin:6px 0 10px" id="subjTitle"></h1>
+  <p class="muted" style="margin:0 0 18px" id="subjIntro"></p>
 
   <div class="card">
     <div class="spread"><div class="section-label" style="margin-top:0">Themen</div>
@@ -199,7 +205,7 @@ button{font:inherit;cursor:pointer;border:none;background:none;color:inherit}
     <button class="linkbtn" id="reset">Lernstand zurücksetzen</button>
   </div>
   <div id="resetConfirm" class="card hidden" style="margin-top:10px">
-    <div class="spread"><span>Wirklich den gesamten Lernstand löschen?</span>
+    <div class="spread"><span id="resetText"></span>
     <div class="row"><button class="btn ghost" id="resetNo">Abbrechen</button><button class="btn" id="resetYes" style="background:var(--bad)">Löschen</button></div></div>
   </div>
 </section>
@@ -262,23 +268,40 @@ button{font:inherit;cursor:pointer;border:none;background:none;color:inherit}
 <script src="questions.js"></script>
 <script src="why.js"></script>
 <script src="diagrams.js"></script>
+<script src="npm.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const store = {
   get(k, d){ try{ const v = localStorage.getItem("osds_"+k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem("osds_"+k, JSON.stringify(v)); }catch(e){} }
 };
+// Fächer: OS behält seine alten Speicherschlüssel und Fragen-IDs, damit der Lernstand erhalten bleibt.
+const SUBJECTS = {
+  os:{name:"Betriebssysteme", kicker:"Operating Systems & Distributed Systems · V 2.0", title:"Semester 3 Quiz", intro:"Fragen zu allen Kapiteln der Vorlesung – von Prozessen bis HTTP/3. Punkte sammeln, Serien aufbauen und Schwachstellen gezielt wiederholen.", topics:TOPICS, questions:QUESTIONS, bestKey:"best", topicsKey:"topics"},
+  npm:{name:"New Public Management", kicker:"Modul 9034 · Verwaltungsmodernisierung", title:"Semester 3 Quiz", intro:"Fragen zu deinem Lernzettel – von Webers Bürokratie bis zur E-Akte. Punkte sammeln, Serien aufbauen und Schwachstellen gezielt wiederholen.", topics:NPM_TOPICS, questions:NPM_QUESTIONS, bestKey:"best_npm", topicsKey:"topics_npm"}
+};
+{ const n={}; NPM_QUESTIONS.forEach(q=>{ n[q.t]=(n[q.t]||0)+1; q.id=q.t+"_"+n[q.t]; q.w=[null].concat(q.w); }); }
 QUESTIONS.forEach((q,i)=>{ q.id = q.t + "_" + i; q.w = (typeof WHY!=="undefined" && WHY[i] && WHY[i][0]===q.t) ? [null].concat(WHY[i].slice(1)) : []; });
 if(typeof DIAGRAM_MAP!=="undefined") QUESTIONS.forEach(q=>{ const m = DIAGRAM_MAP.find(([s])=>q.q.includes(s)); if(m) q.d = m[1]; });
 function diagEl(key){ const D = DIAGRAMS[key]; if(!D) return null; const w = document.createElement("div"); w.className="diag"; w.innerHTML = D.svg; const c=document.createElement("div"); c.className="cap"; c.textContent=D.cap; w.appendChild(c); return w; }
 const el = (tag, cls, txt)=>{ const n=document.createElement(tag); if(cls) n.className=cls; if(txt!=null) n.textContent=txt; return n; };
 let stats = store.get("stats", {});   // id -> {r, w, last}
-let best = store.get("best", 0);
-let selTopics = new Set(store.get("topics", TOPICS.map(t=>t.id)));
+let subj = store.get("subject", "os"); if(!SUBJECTS[subj]) subj = "os";
+let S, best, selTopics;
+function loadSubject(v){
+  subj = v; S = SUBJECTS[v]; store.set("subject", v);
+  best = store.get(S.bestKey, 0);
+  selTopics = new Set(store.get(S.topicsKey, S.topics.map(t=>t.id)));
+  $("#subjKicker").textContent = S.kicker; $("#subjTitle").textContent = S.title; $("#subjIntro").textContent = S.intro;
+  $("#resetText").textContent = `Wirklich den Lernstand für ${S.name} löschen?`;
+  $("#resetConfirm").classList.add("hidden");
+  document.querySelectorAll("#subjSeg button").forEach(b=>{ const on = b.dataset.v===v; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+}
+loadSubject(subj);
 let mode = "classic", count = "10";
 
 function mastery(tid){
-  const qs = QUESTIONS.filter(q=>q.t===tid);
+  const qs = S.questions.filter(q=>q.t===tid);
   const seen = qs.filter(q=>stats[q.id]);
   const good = qs.filter(q=>stats[q.id] && stats[q.id].last === 1).length;
   return {n:qs.length, seen:seen.length, good};
@@ -287,14 +310,14 @@ function isWeak(q){ const s = stats[q.id]; return !s || s.last === 0; }
 
 function renderStart(){
   const box = $("#topics"); box.innerHTML = "";
-  TOPICS.forEach(t=>{
+  S.topics.forEach(t=>{
     const m = mastery(t.id);
     const b = document.createElement("button");
     b.className = "topic" + (selTopics.has(t.id) ? " on" : "");
     b.innerHTML = `<span class="name">${t.name}</span>
       <div class="bar"><i style="width:${Math.round(m.good/m.n*100)}%"></i></div>
       <span class="meta"><span>${m.n} Fragen</span><span>${m.good}/${m.n} sicher</span></span>`;
-    b.onclick = ()=>{ selTopics.has(t.id) ? selTopics.delete(t.id) : selTopics.add(t.id); store.set("topics",[...selTopics]); renderStart(); };
+    b.onclick = ()=>{ selTopics.has(t.id) ? selTopics.delete(t.id) : selTopics.add(t.id); store.set(S.topicsKey,[...selTopics]); renderStart(); };
     box.appendChild(b);
   });
   const pool = buildPool();
@@ -304,11 +327,11 @@ function renderStart(){
     timed:"20 Sekunden pro Frage. Schnelle Antworten bringen Bonuspunkte.",
     weak:"Nur Fragen, die du noch nie oder zuletzt falsch beantwortet hast."};
   $("#modeHint").textContent = hints[mode];
-  const total = QUESTIONS.filter(q=>stats[q.id] && stats[q.id].last===1).length;
-  $("#bestInfo").textContent = `Bestwert: ${best} P · ${total}/${QUESTIONS.length} Fragen sicher beantwortet`;
+  const total = S.questions.filter(q=>stats[q.id] && stats[q.id].last===1).length;
+  $("#bestInfo").textContent = `Bestwert: ${best} P · ${total}/${S.questions.length} Fragen sicher beantwortet`;
 }
 function buildPool(){
-  let p = QUESTIONS.filter(q=>selTopics.has(q.t));
+  let p = S.questions.filter(q=>selTopics.has(q.t));
   if(mode==="weak") p = p.filter(isWeak);
   return p;
 }
@@ -318,13 +341,14 @@ function seg(id, cb){
     b.classList.add("on"); cb(b.dataset.v); renderStart();
   });
 }
+document.querySelectorAll("#subjSeg button").forEach(b=> b.onclick = ()=>{ loadSubject(b.dataset.v); renderStart(); });
 seg("#modeSeg", v=> mode=v);
 seg("#countSeg", v=> count=v);
-$("#allOn").onclick = ()=>{ selTopics = new Set(TOPICS.map(t=>t.id)); store.set("topics",[...selTopics]); renderStart(); };
-$("#allOff").onclick = ()=>{ selTopics = new Set(); store.set("topics",[]); renderStart(); };
+$("#allOn").onclick = ()=>{ selTopics = new Set(S.topics.map(t=>t.id)); store.set(S.topicsKey,[...selTopics]); renderStart(); };
+$("#allOff").onclick = ()=>{ selTopics = new Set(); store.set(S.topicsKey,[]); renderStart(); };
 $("#reset").onclick = ()=> $("#resetConfirm").classList.remove("hidden");
 $("#resetNo").onclick = ()=> $("#resetConfirm").classList.add("hidden");
-$("#resetYes").onclick = ()=>{ stats = {}; best = 0; store.set("stats",{}); store.set("best",0); $("#resetConfirm").classList.add("hidden"); renderStart(); };
+$("#resetYes").onclick = ()=>{ S.questions.forEach(q=>delete stats[q.id]); best = 0; store.set("stats",stats); store.set(S.bestKey,0); $("#resetConfirm").classList.add("hidden"); renderStart(); };
 
 const shuffle = a => { a = a.slice(); for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; };
 
@@ -352,7 +376,7 @@ function renderQ(){
   $("#score").textContent = G.score+" P";
   const st = $("#streak"); st.classList.toggle("hidden", G.streak<3); st.textContent = `🔥 ${G.streak} · ×${mult()}`;
   window.scrollTo(0,0);
-  $("#qtopic").textContent = TOPICS.find(t=>t.id===q.t).name;
+  $("#qtopic").textContent = S.topics.find(t=>t.id===q.t).name;
   $("#qtext").textContent = q.q;
   const box = $("#opts"); box.innerHTML = "";
   G.order.forEach((oi, k)=>{
@@ -444,7 +468,7 @@ document.addEventListener("keydown", e=>{
 function finish(){
   clearInterval(timerId);
   const A = G.answers, right = A.filter(a=>a.ok).length, acc = A.length ? Math.round(right/A.length*100) : 0;
-  if(G.score > best){ best = G.score; store.set("best", best); G.newBest = true; }
+  if(G.score > best){ best = G.score; store.set(S.bestKey, best); G.newBest = true; }
   $("#rScore").textContent = G.score;
   $("#rAcc").textContent = acc+"%";
   $("#rRight").textContent = right+"/"+A.length;
@@ -452,7 +476,7 @@ function finish(){
   $("#rBadge").innerHTML = (G.newBest ? "🏆 Neuer Bestwert!<br>" : "") +
     (acc>=90 ? "Prüfungsreif 🎓" : acc>=70 ? "Solide 👍" : acc>=50 ? "Auf dem Weg 📚" : "Weiter üben 💪");
   const box = $("#rTopics"); box.innerHTML = "";
-  TOPICS.forEach(t=>{
+  S.topics.forEach(t=>{
     const as = A.filter(a=>a.q.t===t.id); if(!as.length) return;
     const r = as.filter(a=>a.ok).length, pct = Math.round(r/as.length*100);
     const d = document.createElement("div"); d.className = "tbar";
